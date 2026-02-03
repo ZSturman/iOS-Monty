@@ -1,0 +1,161 @@
+# iOS LiDAR Replay Experiment Configuration
+#
+# Run deterministic replay of recorded iOS LiDAR episodes through Monty.
+#
+# Usage:
+#   python run.py experiment=ios_lidar_replay
+#
+#   # With specific episodes:
+#   python run.py experiment=ios_lidar_replay \
+#     experiment.environment_interface_args.episode_ids='["ep_001", "ep_002"]'
+#
+#   # With different model:
+#   python run.py experiment=ios_lidar_replay \
+#     experiment.monty_config.learning_module_configs.0.learning_module_args.model_path=/path/to/model
+#
+# Intended location: src/tbp/monty/conf/experiment/ios_lidar_replay.yaml
+
+defaults:
+  - clear_base_sensor_module_configs
+  - clear_base_learning_module_configs
+  - clear_base_monty_configs
+
+experiment:
+  # =========================================================================
+  # Environment Interface
+  # =========================================================================
+  environment_interface_class: ${monty.class:tbp.monty.frameworks.environments.ios_lidar.IOSLiDAREnvironmentInterface}
+  environment_interface_args:
+    # Directory containing episode subdirectories
+    episodes_dir: ${path.expanduser:~/tbp/data/ios_lidar_episodes}
+    
+    # Specific episodes to run (null = all episodes in directory)
+    episode_ids: null
+    
+    # Whether to shuffle episode order
+    shuffle: false
+    
+    # Whether to repeat episodes across epochs
+    repeat: false
+    
+    # Environment configuration
+    env:
+      _target_: tbp.monty.frameworks.environments.ios_lidar.IOSLiDARReplayEnvironment
+      
+      # Observation patch size (matches default Monty SM)
+      patch_size: 64
+      
+      # Horizontal FOV for iPhone LiDAR (rear camera)
+      # Override with per-frame intrinsics if available
+      hfov: 58.0
+      
+      # Depth range (meters)
+      max_depth: 5.0
+      min_depth: 0.1
+      
+      # Use ARKit 6DoF pose data
+      use_pose: true
+      
+      # Minimum depth confidence (0=low, 1=medium, 2=high)
+      # Filtering improves quality but reduces coverage
+      confidence_threshold: 1
+
+  # =========================================================================
+  # Monty Configuration
+  # =========================================================================
+  monty_config:
+    monty_class: ${monty.class:tbp.monty.frameworks.models.monty_base.MontyForGraphMatching}
+    
+    # -----------------------------------------------------------------------
+    # Sensor Module Configuration
+    # -----------------------------------------------------------------------
+    sensor_module_configs:
+      - sensor_module_class: ${monty.class:tbp.monty.frameworks.models.ios_sensor_modules.IOSLiDARSensorModule}
+        sensor_module_args:
+          sensor_module_id: patch
+          
+          # Features to extract (matching HabitatDistantPatchSM)
+          features:
+            - pose_vectors
+            - principal_curvatures
+            - hsv
+          
+          # Depth range (should match environment)
+          max_depth: 5.0
+          min_depth: 0.1
+          
+          # Confidence filtering
+          confidence_threshold: 1
+          
+          # Whether to save raw observations for debugging
+          save_raw_obs: false
+    
+    # -----------------------------------------------------------------------
+    # Learning Module Configuration
+    # -----------------------------------------------------------------------
+    learning_module_configs:
+      - learning_module_class: ${monty.class:tbp.monty.frameworks.models.evidence_matching.EvidenceGraphLM}
+        learning_module_args:
+          # Maximum number of steps per episode
+          max_steps: 1000
+          
+          # Minimum evidence to consider match
+          evidence_threshold: 0.5
+          
+          # Path to pre-trained model (null = learn from scratch)
+          model_path: null
+          
+          # Feature weights for matching
+          feature_weights:
+            pose_vectors: 1.0
+            principal_curvatures: 0.5
+            hsv: 0.3
+    
+    # -----------------------------------------------------------------------
+    # Motor System Configuration (for future active perception)
+    # -----------------------------------------------------------------------
+    motor_system_config:
+      motor_system_class: ${monty.class:tbp.monty.frameworks.models.motor_policies.InformedPolicy}
+      motor_system_args:
+        # For replay, actions don't affect trajectory
+        # Motor system still needed for state machine
+        action_space_type: "fixed_trajectory"
+
+  # =========================================================================
+  # Logging Configuration
+  # =========================================================================
+  logging_config:
+    # Log output directory
+    output_dir: ${path.expanduser:~/tbp/results/monty/ios_lidar}
+    
+    # Run name (auto-generated with timestamp if null)
+    run_name: null
+    
+    # Handlers for different log levels
+    handlers:
+      # Basic CSV stats (always enabled)
+      - handler_class: ${monty.class:tbp.monty.frameworks.logging.BasicCSVStatsHandler}
+        handler_args:
+          output_dir: ${experiment.logging_config.output_dir}
+      
+      # Detailed step-by-step logs (enable for debugging)
+      # - handler_class: ${monty.class:tbp.monty.frameworks.logging.DetailedStepHandler}
+      #   handler_args:
+      #     output_dir: ${experiment.logging_config.output_dir}
+      #     save_observations: true
+
+  # =========================================================================
+  # Experiment Settings
+  # =========================================================================
+  
+  # Number of epochs (passes through all episodes)
+  num_epochs: 1
+  
+  # Random seed for reproducibility
+  seed: 42
+  
+  # Whether to run in evaluation mode (no learning)
+  eval_mode: false
+  
+  # Device (cpu or cuda)
+  device: cpu

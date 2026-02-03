@@ -1,0 +1,397 @@
+// iOS Monty Tester - Episode Protocol Buffer Schema
+// Version: 1.0.0
+//
+// This schema defines the wire format for iOS RGBD+pose episodes.
+// Used for both offline logging and real-time streaming.
+
+syntax = "proto3";
+
+package monty.ios;
+
+option swift_prefix = "MIO";  // MontyIOS prefix for Swift generated code
+
+// ============================================================================
+// Core Messages
+// ============================================================================
+
+// Sent at the start of each episode/recording session
+message EpisodeStart {
+  // Unique episode identifier (UUID recommended)
+  string episode_id = 1;
+  
+  // Unix timestamp (milliseconds) when recording started
+  int64 start_timestamp_ms = 2;
+  
+  // Device information
+  DeviceInfo device_info = 3;
+  
+  // Camera configuration at start
+  CameraConfig camera_config = 4;
+  
+  // Optional metadata
+  map<string, string> metadata = 5;
+  
+  // Schema version for forward compatibility
+  uint32 schema_version = 6;  // Current: 1
+}
+
+// A single captured frame with all sensor data
+message Frame {
+  // Frame sequence number (0-indexed, monotonically increasing)
+  uint32 frame_number = 1;
+  
+  // Unix timestamp (milliseconds) of capture
+  int64 timestamp_ms = 2;
+  
+  // Time since episode start (nanoseconds, for high-precision timing)
+  int64 relative_time_ns = 3;
+  
+  // RGB image data
+  ImageData rgb = 4;
+  
+  // Depth data from LiDAR
+  DepthData depth = 5;
+  
+  // Camera intrinsics (may change if zoom changes)
+  CameraIntrinsics intrinsics = 6;
+  
+  // 6DoF camera pose from ARKit
+  CameraPose pose = 7;
+  
+  // ARKit tracking state
+  TrackingState tracking_state = 8;
+  
+  // Optional: detected planes, anchors, etc.
+  ARKitMetadata arkit_metadata = 9;
+}
+
+// Sent at the end of each episode
+message EpisodeStop {
+  // Must match EpisodeStart.episode_id
+  string episode_id = 1;
+  
+  // Unix timestamp (milliseconds) when recording stopped
+  int64 stop_timestamp_ms = 2;
+  
+  // Total frames captured
+  uint32 total_frames = 3;
+  
+  // Reason for stopping
+  StopReason reason = 4;
+  
+  // Optional error message if reason is ERROR
+  string error_message = 5;
+  
+  // Episode statistics
+  EpisodeStats stats = 6;
+}
+
+// ============================================================================
+// Supporting Types
+// ============================================================================
+
+message DeviceInfo {
+  // e.g., "iPhone 14 Pro"
+  string model = 1;
+  
+  // e.g., "17.2"
+  string os_version = 2;
+  
+  // Whether LiDAR is available
+  bool has_lidar = 3;
+  
+  // Whether TrueDepth (front) camera is being used
+  bool using_truedepth = 4;
+  
+  // Device UUID (for tracking across sessions)
+  string device_id = 5;
+}
+
+message CameraConfig {
+  // Which camera is in use
+  CameraPosition position = 1;
+  
+  // Capture resolution
+  Resolution resolution = 2;
+  
+  // Target frame rate
+  float target_fps = 3;
+  
+  // Depth capture mode
+  DepthMode depth_mode = 4;
+}
+
+enum CameraPosition {
+  CAMERA_POSITION_UNSPECIFIED = 0;
+  CAMERA_POSITION_BACK = 1;       // Rear camera with LiDAR
+  CAMERA_POSITION_FRONT = 2;      // TrueDepth front camera
+}
+
+enum DepthMode {
+  DEPTH_MODE_UNSPECIFIED = 0;
+  DEPTH_MODE_LIDAR = 1;           // LiDAR depth (rear camera)
+  DEPTH_MODE_TRUEDEPTH = 2;       // Structured light (front camera)
+  DEPTH_MODE_STEREO = 3;          // Stereo disparity (no LiDAR devices)
+}
+
+message Resolution {
+  uint32 width = 1;
+  uint32 height = 2;
+}
+
+message ImageData {
+  // Image encoding format
+  ImageEncoding encoding = 1;
+  
+  // Encoded image bytes
+  bytes data = 2;
+  
+  // Original resolution (may differ from encoded if downscaled)
+  Resolution resolution = 3;
+  
+  // JPEG quality (1-100) if JPEG encoding
+  uint32 quality = 4;
+}
+
+enum ImageEncoding {
+  IMAGE_ENCODING_UNSPECIFIED = 0;
+  IMAGE_ENCODING_JPEG = 1;        // Lossy, smaller size
+  IMAGE_ENCODING_PNG = 2;         // Lossless
+  IMAGE_ENCODING_RAW_RGBA = 3;    // Uncompressed RGBA bytes
+}
+
+message DepthData {
+  // Depth encoding format
+  DepthEncoding encoding = 1;
+  
+  // Encoded depth bytes
+  bytes data = 2;
+  
+  // Depth map resolution
+  Resolution resolution = 3;
+  
+  // Depth range in meters
+  float min_depth = 4;
+  float max_depth = 5;
+  
+  // Optional: per-pixel confidence (0-2 scale from ARKit)
+  bytes confidence_map = 6;
+  
+  // Scale factor if using quantized encoding
+  // actual_depth = encoded_value * scale
+  float scale = 7;
+}
+
+enum DepthEncoding {
+  DEPTH_ENCODING_UNSPECIFIED = 0;
+  DEPTH_ENCODING_FLOAT32 = 1;     // 4 bytes per pixel, meters
+  DEPTH_ENCODING_FLOAT16 = 2;     // 2 bytes per pixel, meters
+  DEPTH_ENCODING_UINT16 = 3;      // 2 bytes, multiply by scale for meters
+  DEPTH_ENCODING_PNG16 = 4;       // PNG-encoded uint16
+}
+
+message CameraIntrinsics {
+  // Focal length in pixels
+  float fx = 1;
+  float fy = 2;
+  
+  // Principal point in pixels
+  float cx = 3;
+  float cy = 4;
+  
+  // Image dimensions these intrinsics apply to
+  Resolution reference_resolution = 5;
+  
+  // Horizontal field of view in degrees
+  float hfov_degrees = 6;
+  
+  // Vertical field of view in degrees
+  float vfov_degrees = 7;
+}
+
+message CameraPose {
+  // 4x4 transformation matrix (row-major, 16 floats)
+  // Transforms from camera space to world space
+  // This is the ARKit camera.transform
+  repeated float transform_matrix = 1;
+  
+  // Alternative representation: position + quaternion
+  // (redundant with matrix, but convenient)
+  Vector3 position = 2;
+  Quaternion rotation = 3;
+  
+  // Euler angles in radians (for debugging/visualization)
+  Vector3 euler_angles = 4;
+}
+
+message Vector3 {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+}
+
+message Quaternion {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+  float w = 4;
+}
+
+enum TrackingState {
+  TRACKING_STATE_UNSPECIFIED = 0;
+  TRACKING_STATE_NOT_AVAILABLE = 1;
+  TRACKING_STATE_LIMITED = 2;
+  TRACKING_STATE_NORMAL = 3;
+}
+
+message ARKitMetadata {
+  // Detected horizontal planes
+  repeated DetectedPlane planes = 1;
+  
+  // Light estimation
+  LightEstimate light_estimate = 2;
+  
+  // World mapping status
+  WorldMappingStatus world_mapping_status = 3;
+}
+
+message DetectedPlane {
+  string identifier = 1;
+  Vector3 center = 2;
+  Vector3 extent = 3;  // width, height, depth
+  PlaneClassification classification = 4;
+}
+
+enum PlaneClassification {
+  PLANE_CLASSIFICATION_UNSPECIFIED = 0;
+  PLANE_CLASSIFICATION_FLOOR = 1;
+  PLANE_CLASSIFICATION_CEILING = 2;
+  PLANE_CLASSIFICATION_WALL = 3;
+  PLANE_CLASSIFICATION_TABLE = 4;
+  PLANE_CLASSIFICATION_SEAT = 5;
+}
+
+message LightEstimate {
+  float ambient_intensity = 1;      // Lumens
+  float ambient_color_temperature = 2;  // Kelvin
+}
+
+enum WorldMappingStatus {
+  WORLD_MAPPING_STATUS_UNSPECIFIED = 0;
+  WORLD_MAPPING_STATUS_NOT_AVAILABLE = 1;
+  WORLD_MAPPING_STATUS_LIMITED = 2;
+  WORLD_MAPPING_STATUS_EXTENDING = 3;
+  WORLD_MAPPING_STATUS_MAPPED = 4;
+}
+
+enum StopReason {
+  STOP_REASON_UNSPECIFIED = 0;
+  STOP_REASON_USER_STOPPED = 1;
+  STOP_REASON_COMPLETED = 2;
+  STOP_REASON_ERROR = 3;
+  STOP_REASON_TRACKING_LOST = 4;
+  STOP_REASON_APP_BACKGROUNDED = 5;
+}
+
+message EpisodeStats {
+  // Capture statistics
+  float actual_fps = 1;
+  uint32 dropped_frames = 2;
+  
+  // Depth quality
+  float avg_depth_confidence = 3;
+  float depth_coverage_percent = 4;  // % of pixels with valid depth
+  
+  // Tracking quality
+  uint32 frames_with_normal_tracking = 5;
+  uint32 frames_with_limited_tracking = 6;
+  
+  // Total distance traveled (meters)
+  float total_distance = 7;
+  
+  // Total rotation (radians)
+  float total_rotation = 8;
+}
+
+// ============================================================================
+// Streaming Protocol Messages
+// ============================================================================
+
+// Wrapper for streaming - identifies message type
+message StreamMessage {
+  oneof payload {
+    EpisodeStart episode_start = 1;
+    Frame frame = 2;
+    EpisodeStop episode_stop = 3;
+    
+    // Server -> Client messages (Phase 3)
+    ServerAck ack = 10;
+    NextActionGuidance guidance = 11;
+  }
+}
+
+// Server acknowledgment of received frame
+message ServerAck {
+  uint32 frame_number = 1;
+  int64 server_timestamp_ms = 2;
+  
+  // Processing latency on server side (ms)
+  uint32 processing_time_ms = 3;
+}
+
+// Phase 3: Server guidance for active perception
+message NextActionGuidance {
+  // Current hypothesis state
+  HypothesisState hypothesis = 1;
+  
+  // Suggested next action
+  SuggestedAction action = 2;
+  
+  // Confidence in current recognition (0-1)
+  float confidence = 3;
+  
+  // Human-readable status message
+  string status_message = 4;
+}
+
+message HypothesisState {
+  // Top object hypothesis
+  string top_object_id = 1;
+  float top_confidence = 2;
+  
+  // Runner-up hypotheses
+  repeated ObjectHypothesis alternatives = 3;
+  
+  // Number of evidence points collected
+  uint32 evidence_count = 4;
+}
+
+message ObjectHypothesis {
+  string object_id = 1;
+  float confidence = 2;
+}
+
+message SuggestedAction {
+  ActionType type = 1;
+  
+  // For MOVE_TO: target position relative to current
+  Vector3 target_offset = 2;
+  
+  // For LOOK_AT: direction to look
+  Vector3 look_direction = 3;
+  
+  // Human-readable instruction
+  string instruction = 4;
+}
+
+enum ActionType {
+  ACTION_TYPE_UNSPECIFIED = 0;
+  ACTION_TYPE_CONTINUE = 1;       // Keep exploring current view
+  ACTION_TYPE_MOVE_CLOSER = 2;    // Move device closer to object
+  ACTION_TYPE_MOVE_BACK = 3;      // Move device further from object
+  ACTION_TYPE_ORBIT_LEFT = 4;     // Move around object to the left
+  ACTION_TYPE_ORBIT_RIGHT = 5;    // Move around object to the right
+  ACTION_TYPE_LOOK_UP = 6;        // Tilt to view top of object
+  ACTION_TYPE_LOOK_DOWN = 7;      // Tilt to view bottom of object
+  ACTION_TYPE_DONE = 8;           // Recognition complete
+}

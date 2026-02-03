@@ -1,0 +1,88 @@
+# iOS LiDAR Live Streaming Experiment Configuration
+#
+# Run Monty with real-time streaming from iOS devices.
+# Requires running the streaming server and iOS app.
+#
+# Usage:
+#   # 1. Start the streaming server (in separate terminal):
+#   python -m tbp.monty.frameworks.environment_utils.ios_stream_server
+#
+#   # 2. Run Monty:
+#   python run.py experiment=ios_lidar_live
+#
+#   # 3. Start capturing on iOS app (connects to server)
+#
+#   # With custom port:
+#   python run.py experiment=ios_lidar_live \
+#     experiment.environment_interface_args.stream_server_port=9000
+#
+# Intended location: src/tbp/monty/conf/experiment/ios_lidar_live.yaml
+
+defaults:
+  - ios_lidar_replay  # Inherit from replay config
+
+experiment:
+  # =========================================================================
+  # Override Environment for Streaming
+  # =========================================================================
+  environment_interface_class: ${monty.class:tbp.monty.frameworks.environments.ios_lidar.IOSLiDAREnvironmentInterface}
+  environment_interface_args:
+    # For streaming, episodes are received dynamically
+    episodes_dir: ${path.expanduser:~/tbp/data/ios_stream}
+    episode_ids: null
+    shuffle: false
+    repeat: true  # Continue waiting for new episodes
+    
+    env:
+      _target_: tbp.monty.frameworks.environments.ios_lidar.IOSLiDARStreamEnvironment
+      
+      # Directory where streaming server writes frames
+      stream_data_path: ${path.expanduser:~/tbp/data/ios_stream/current}
+      
+      # Observation patch size
+      patch_size: 64
+      
+      # Default HFOV (overridden by frame intrinsics)
+      hfov: 58.0
+      
+      # Timeout waiting for frames (seconds)
+      timeout_seconds: 300.0
+      
+      # Poll interval for checking new frames
+      poll_interval: 0.1
+      
+      # Depth range
+      max_depth: 5.0
+      min_depth: 0.1
+      
+      # Use pose data
+      use_pose: true
+      
+      # Confidence threshold
+      confidence_threshold: 1
+
+  # =========================================================================
+  # Streaming-specific Logging
+  # =========================================================================
+  logging_config:
+    output_dir: ${path.expanduser:~/tbp/results/monty/ios_lidar_live}
+    
+    handlers:
+      - handler_class: ${monty.class:tbp.monty.frameworks.logging.BasicCSVStatsHandler}
+        handler_args:
+          output_dir: ${experiment.logging_config.output_dir}
+      
+      # Live status handler (prints to console)
+      # - handler_class: ${monty.class:tbp.monty.frameworks.logging.LiveStatusHandler}
+      #   handler_args:
+      #     update_interval: 1.0
+
+  # =========================================================================
+  # Streaming-specific Settings
+  # =========================================================================
+  
+  # No fixed epoch count for streaming
+  num_epochs: -1  # Run indefinitely
+  
+  # Evaluation mode (typically true for live inference)
+  eval_mode: true

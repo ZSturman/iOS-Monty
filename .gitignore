@@ -1,0 +1,60 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+.eggs/
+*.log
+.venv/
+venv/
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# VS Code
+.vscode/
+
+# Xcode / Swift
+ios_app/**/DerivedData/
+ios_app/**/build/
+ios_app/**/xcuserdata/
+ios_app/**/*.xcuserstate
+ios_app/**/*.xcsettings
+ios_app/**/.swiftpm/
+
+# Swift Package Manager
+.build/
+Packages/
+Package.resolved
+
+# CocoaPods / Carthage (if added later)
+Pods/
+Carthage/
+
+# Generated protobuf
+**/*_pb2.py
+**/*_pb2.pyi
+
+# Monty data/logs (local-only)
+**/tbp/data/
+**/tbp/results/
+**/MONTY_DATA/
+**/MONTY_LOGS/
+
+# Episodes and stream data
+**/ios_lidar_episodes/
+**/ios_stream/
+
+# Archives
+*.zip
+*.tar.gz
